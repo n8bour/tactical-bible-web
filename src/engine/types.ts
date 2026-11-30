@@ -231,11 +231,11 @@ export interface RoleComparison {
   };
 }
 
-// ── FMF / JSON Tactic Import ──────────────────────────────────────────────────
+// ── JSON Tactic Import ────────────────────────────────────────────────────────
 
-export interface FmfImportResult {
+export interface TacticImportResult {
   ok: boolean;
-  format: 'fmf' | 'json' | 'unknown';
+  format: 'json' | 'unknown';
   confidence: 'exact' | 'partial' | 'fallback';
   tacticName: string;
   tactic: Partial<TacticConfig>;

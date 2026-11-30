@@ -1,6 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import {
   PLAYER_ARCHETYPES,
   PLAYER_INSTRUCTIONS,
@@ -323,7 +321,7 @@ describe('FM27 Engine: Role Fit Finder, Pair Suggester & Comparator', () => {
   });
 });
 
-describe('FM27 Engine: URL hash, JSON & .fmf I/O', () => {
+describe('FM27 Engine: URL hash & JSON I/O', () => {
   it('round-trips a full tactic cleanly through URL hash', () => {
     const cfg = defaultTacticConfig('asymmetric-4231');
     const hash = serializeTacticToHash(cfg);
@@ -355,30 +353,6 @@ describe('FM27 Engine: URL hash, JSON & .fmf I/O', () => {
     expect(imported.tactic.ipRoles).toEqual(cfg.ipRoles);
     expect(imported.tactic.oopRoles).toEqual(cfg.oopRoles);
     expect(imported.tactic.pis).toEqual(cfg.pis);
-  });
-
-  it('decodes a plain FMF v8 tactic: shape and roles from the archive', async () => {
-    const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL('./fixtures/plain-v8-sample.fmf', import.meta.url))));
-    const res = await parseTacticFile(bytes, 'plain-v8-sample.fmf');
-    expect(res.ok).toBe(true);
-    expect(res.format).toBe('fmf');
-    expect(res.tacticName).toBe('主队');
-    expect(res.tactic.ipFormation).toBe('4-3-3 DM Wide');
-    expect(res.tactic.oopFormation).toBe('4-4-2 DM Wide');
-    expect(res.tactic.ipRoles).toMatchObject({ GK: 'gk_ip', DM: 'dm_ip', ST: 'cf_ip' });
-    expect(res.tactic.oopRoles).toMatchObject({ GK: 'gk_oop', STL: 'cf_oop' });
-    expect(res.tactic.mentality).toBeUndefined();
-    expect(res.tactic.pis).toBeUndefined();
-    expect(res.warnings.some((w) => w.includes('not read from .fmf'))).toBe(true);
-  });
-
-  it('refuses an FM27-encrypted .fmf and returns no tactic changes', async () => {
-    const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL('./fixtures/encrypted-fm27-sample.fmf', import.meta.url))));
-    const res = await parseTacticFile(bytes, 'encrypted-fm27-sample.fmf');
-    expect(res.ok).toBe(false);
-    expect(res.format).toBe('fmf');
-    expect(res.tactic).toEqual({});
-    expect(res.error).toMatch(/encrypted by Football Manager 27/);
   });
 
   it('rejects empty or unrecognized binary garbage cleanly', async () => {

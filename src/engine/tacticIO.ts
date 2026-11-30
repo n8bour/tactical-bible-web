@@ -14,8 +14,7 @@ import {
   type TIKey,
 } from '../data';
 import { getFormation } from './pitch';
-import { isFmfArchive, parseFmfTactic } from './fmf';
-import type { FmfImportResult, TacticConfig } from './types';
+import type { TacticConfig, TacticImportResult } from './types';
 
 // ── 1. Compact Shareable URL Hash Serialization ───────────────────────────────
 
@@ -216,14 +215,14 @@ export function exportTacticJson(config: TacticConfig): string {
   return JSON.stringify(payload, null, 2);
 }
 
-// ── 3. File Import: `tactical-bible-v1` JSON & FM `.fmf` Binary ──────────────
+// ── 3. File Import: `tactical-bible-v1` JSON ─────────────────────────────────
 
 function stripExt(name?: string): string {
   if (!name) return 'Imported Tactic';
-  return name.replace(/\.(fmf|json)$/i, '').trim() || 'Imported Tactic';
+  return name.replace(/\.json$/i, '').trim() || 'Imported Tactic';
 }
 
-function parseJsonTactic(text: string, fileName?: string): FmfImportResult {
+function parseJsonTactic(text: string, fileName?: string): TacticImportResult {
   try {
     const raw = JSON.parse(text) as Record<string, unknown>;
     if (!raw || typeof raw !== 'object') {
@@ -358,7 +357,7 @@ function parseJsonTactic(text: string, fileName?: string): FmfImportResult {
 export async function parseTacticFile(
   bytes: Uint8Array,
   fileName?: string,
-): Promise<FmfImportResult> {
+): Promise<TacticImportResult> {
   const fallbackName = stripExt(fileName);
   if (!bytes || bytes.byteLength === 0) {
     return {
@@ -382,10 +381,6 @@ export async function parseTacticFile(
     return parseJsonTactic(fullText, fileName);
   }
 
-  if (isFmfArchive(bytes) || fileName?.toLowerCase().endsWith('.fmf')) {
-    return parseFmfTactic(bytes, fallbackName);
-  }
-
   return {
     ok: false,
     format: 'unknown',
@@ -394,6 +389,6 @@ export async function parseTacticFile(
     tactic: {},
     matched: [],
     warnings: [],
-    error: 'Could not recognize file format. Upload a Tactical Bible .json or Football Manager .fmf file.',
+    error: 'Could not recognize file format. Upload a Tactical Bible .json file.',
   };
 }

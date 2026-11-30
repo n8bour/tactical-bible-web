@@ -64,7 +64,7 @@ import {
   serializeTacticToHash,
   type BallZone,
   type DiagnosticSeverity,
-  type FmfImportResult,
+  type TacticImportResult,
   type TacticConfig,
   type ZoneCell,
   type ZoneRoleSwap,
@@ -275,7 +275,7 @@ export function TacticsView({
   const [opponentKey, setOpponentKey] = useState<string>('4231');
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied'>('idle');
   const [ioOpen, setIoOpen] = useState(false);
-  const [importResult, setImportResult] = useState<FmfImportResult | null>(null);
+  const [importResult, setImportResult] = useState<TacticImportResult | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
   const [jsonCopyStatus, setJsonCopyStatus] = useState<'idle' | 'copied'>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -715,8 +715,6 @@ export function TacticsView({
                 </div>
                 <DialogDescription className="text-muted text-sm">
                   Export a lossless Tactical Bible JSON file or import a saved <code>.json</code> file.
-                  A Football Manager <code>.fmf</code> import sets only the formation shapes and player roles.
-                  Encrypted FM27 <code>.fmf</code> files are refused.
                 </DialogDescription>
 
                 <div className="inset-callout">
@@ -742,7 +740,7 @@ export function TacticsView({
                 <div className="divider" />
 
                 <div className="stack-sm">
-                  <strong className="text-sm">Import .fmf or .json</strong>
+                  <strong className="text-sm">Import .json</strong>
                   <div
                     onDragOver={(e) => {
                       e.preventDefault();
@@ -759,12 +757,12 @@ export function TacticsView({
                     }}
                   >
                     <p className="text-sm" style={{ marginBottom: 10 }}>
-                      Drop a <code>.fmf</code> or <code>.json</code> file here, or choose from disk.
+                      Drop a <code>.json</code> file here, or choose from disk.
                     </p>
                     <input
                       ref={fileInputRef}
                       type="file"
-                      accept=".fmf,.json"
+                      accept=".json"
                       className="sr-only"
                       aria-label="Choose tactic file"
                       onChange={handleFileInputChange}
