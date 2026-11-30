@@ -198,7 +198,7 @@ function mergeImportedTactic(base: TacticConfig, partial: Partial<TacticConfig>)
     tis: { ...TI_DEFAULTS, ...(partial.tis ?? base.tis) },
     ipRoles: reconcileFormationRoles(ipFormation, partial.ipRoles ?? base.ipRoles, 'ip'),
     oopRoles: reconcileFormationRoles(oopFormation, partial.oopRoles ?? base.oopRoles, 'oop'),
-    pis: partial.pis ?? {},
+    pis: partial.pis ?? base.pis,
   };
 }
 
@@ -714,8 +714,9 @@ export function TacticsView({
                   </DialogClose>
                 </div>
                 <DialogDescription className="text-muted text-sm">
-                  Export a lossless Tactical Bible JSON file or import a saved <code>.json</code> or
-                  Football Manager <code>.fmf</code> file.
+                  Export a lossless Tactical Bible JSON file or import a saved <code>.json</code> file.
+                  A Football Manager <code>.fmf</code> import sets only the formation shapes and player roles.
+                  Encrypted FM27 <code>.fmf</code> files are refused.
                 </DialogDescription>
 
                 <div className="inset-callout">

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import {
   PLAYER_ARCHETYPES,
   PLAYER_INSTRUCTIONS,
@@ -82,32 +84,6 @@ function assertDiagramInBounds(diagram: PitchDiagram, label: string): void {
     expect(l.x, `${label} line x`).toBeGreaterThanOrEqual(SAFE_X_MIN);
     expect(l.x, `${label} line x`).toBeLessThanOrEqual(SAFE_X_MAX);
   }
-}
-
-async function compressDeflate(text: string): Promise<Uint8Array> {
-  const input = new TextEncoder().encode(text);
-  const cs = new CompressionStream('deflate');
-  const writer = cs.writable.getWriter();
-  const writeDone = writer.write(input).then(() => writer.close());
-  const reader = cs.readable.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    if (value) {
-      chunks.push(value);
-      total += value.byteLength;
-    }
-  }
-  await writeDone;
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const c of chunks) {
-    out.set(c, off);
-    off += c.byteLength;
-  }
-  return out;
 }
 
 describe('FM27 Engine: pitch diagrams & strict safe playable bounds', () => {
@@ -347,7 +323,7 @@ describe('FM27 Engine: Role Fit Finder, Pair Suggester & Comparator', () => {
   });
 });
 
-describe('FM27 Engine: URL hash, JSON & synthetic zlib .fmf I/O', () => {
+describe('FM27 Engine: URL hash, JSON & .fmf I/O', () => {
   it('round-trips a full tactic cleanly through URL hash', () => {
     const cfg = defaultTacticConfig('asymmetric-4231');
     const hash = serializeTacticToHash(cfg);
@@ -381,42 +357,28 @@ describe('FM27 Engine: URL hash, JSON & synthetic zlib .fmf I/O', () => {
     expect(imported.tactic.pis).toEqual(cfg.pis);
   });
 
-  it('parses a synthetic zlib-compressed .fmf binary file with FM24 legacy role mapping', async () => {
-    const innerPayload = [
-      '4-3-3 DM Wide',
-      'Positive',
-      'Play Through Press',
-      'Counter-Press',
-      'High Press',
-      'Work Ball Into Box',
-      'Inverted Wing-Back',
-      'Mezzala',
-      'Pressing Forward',
-      'Arrive Late',
-    ].join('\x00');
-
-    const compressed = await compressDeflate(innerPayload);
-    const header = new Uint8Array([0x02, 0x01, 0x66, 0x6d, 0x66, 0x2e, 0x00, 0x00]); // \x02\x01fmf.
-    const fmfBytes = new Uint8Array(header.length + compressed.length);
-    fmfBytes.set(header, 0);
-    fmfBytes.set(compressed, header.length);
-
-    const res = await parseTacticFile(fmfBytes, 'Gegenpress_433.fmf');
+  it('decodes a plain FMF v8 tactic: shape and roles from the archive', async () => {
+    const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL('./fixtures/plain-v8-sample.fmf', import.meta.url))));
+    const res = await parseTacticFile(bytes, 'plain-v8-sample.fmf');
     expect(res.ok).toBe(true);
     expect(res.format).toBe('fmf');
-    expect(res.confidence).toBe('partial');
-    expect(res.tacticName).toBe('Gegenpress_433');
+    expect(res.tacticName).toBe('主队');
     expect(res.tactic.ipFormation).toBe('4-3-3 DM Wide');
-    expect(res.tactic.mentality).toBe(4); // Positive
-    expect(res.tactic.tis?.buildup).toBe(0); // Play Through Press
-    expect(res.tactic.tis?.def_trans).toBe(2); // Counter-Press
-    expect(res.tactic.tis?.loe).toBe(2); // High Press
-    expect(res.tactic.tis?.patience).toBe(2); // Work Ball Into Box
-    expect(Object.values(res.tactic.ipRoles ?? {})).toContain('iwb');
-    expect(Object.values(res.tactic.ipRoles ?? {})).toContain('chm');
-    expect(Object.values(res.tactic.oopRoles ?? {})).toContain('tcf');
-    expect(res.warnings.some((w) => w.includes('Inverted Wing-Back'))).toBe(true);
-    expect(res.warnings.some((w) => w.includes('Mezzala'))).toBe(true);
+    expect(res.tactic.oopFormation).toBe('4-4-2 DM Wide');
+    expect(res.tactic.ipRoles).toMatchObject({ GK: 'gk_ip', DM: 'dm_ip', ST: 'cf_ip' });
+    expect(res.tactic.oopRoles).toMatchObject({ GK: 'gk_oop', STL: 'cf_oop' });
+    expect(res.tactic.mentality).toBeUndefined();
+    expect(res.tactic.pis).toBeUndefined();
+    expect(res.warnings.some((w) => w.includes('not read from .fmf'))).toBe(true);
+  });
+
+  it('refuses an FM27-encrypted .fmf and returns no tactic changes', async () => {
+    const bytes = new Uint8Array(readFileSync(fileURLToPath(new URL('./fixtures/encrypted-fm27-sample.fmf', import.meta.url))));
+    const res = await parseTacticFile(bytes, 'encrypted-fm27-sample.fmf');
+    expect(res.ok).toBe(false);
+    expect(res.format).toBe('fmf');
+    expect(res.tactic).toEqual({});
+    expect(res.error).toMatch(/encrypted by Football Manager 27/);
   });
 
   it('rejects empty or unrecognized binary garbage cleanly', async () => {

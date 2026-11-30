@@ -14,6 +14,7 @@ import {
   type TIKey,
 } from '../data';
 import { getFormation } from './pitch';
+import { isFmfArchive, parseFmfTactic } from './fmf';
 import type { FmfImportResult, TacticConfig } from './types';
 
 // ── 1. Compact Shareable URL Hash Serialization ───────────────────────────────
@@ -217,27 +218,6 @@ export function exportTacticJson(config: TacticConfig): string {
 
 // ── 3. File Import: `tactical-bible-v1` JSON & FM `.fmf` Binary ──────────────
 
-const FM24_LEGACY_ROLE_MAP: ReadonlyArray<{ pattern: string; roleId: string; label: string }> = [
-  { pattern: 'inverted wing-back', roleId: 'iwb', label: 'FM24 Inverted Wing-Back → Inside Wing-Back (IWB)' },
-  { pattern: 'inverted full-back', roleId: 'ifb', label: 'FM24 Inverted Full-Back → Inside Full-Back (IFB)' },
-  { pattern: 'complete wing-back', roleId: 'awb', label: 'FM24 Complete Wing-Back → Advanced Wing-Back (AWB)' },
-  { pattern: 'inverted winger', roleId: 'iw_ip', label: 'FM24 Inverted Winger → Inside Winger (IW)' },
-  { pattern: 'wide playmaker', roleId: 'pw', label: 'FM24 Wide Playmaker → Playmaking Winger (PW)' },
-  { pattern: 'mezzala', roleId: 'chm', label: 'FM24 Mezzala → Channel Midfielder (CHM)' },
-  { pattern: 'carrilero', roleId: 'wcm', label: 'FM24 Carrilero → Wide Central Midfielder (WCM)' },
-  { pattern: 'pressing forward', roleId: 'tcf', label: 'FM24 Pressing Forward → Tracking Centre Forward (TCF)' },
-  { pattern: 'ball-winning midfielder', roleId: 'pdm', label: 'FM24 Ball-Winning Midfielder → Pressing DM (PDM)' },
-  { pattern: 'trequartista', roleId: 'fr', label: 'FM24 Trequartista → Free Role (FR)' },
-  { pattern: 'enganche', roleId: 'fr', label: 'FM24 Enganche → Free Role (FR)' },
-  { pattern: 'libero', roleId: 'acb', label: 'FM24 Libero → Advanced Centre-Back (ACB)' },
-  { pattern: 'regista', roleId: 'dlp', label: 'FM24 Regista → Deep-Lying Playmaker (DLP)' },
-  { pattern: 'segundo volante', roleId: 'b2b', label: 'FM24 Segundo Volante → Box-To-Box Midfielder (BBM)' },
-  { pattern: 'anchor', roleId: 'dm_ip', label: 'FM24 Anchor → Defensive Midfielder (DM)' },
-  { pattern: 'advanced forward', roleId: 'chf', label: 'FM24 Advanced Forward → Channel Forward (CHF)' },
-  { pattern: 'complete forward', roleId: 'cf_ip', label: 'FM24 Complete Forward → Centre Forward (CF)' },
-  { pattern: 'wide centre-back', roleId: 'ocb', label: 'FM24 Wide Centre-Back → Overlapping Centre-Back (OCB)' },
-];
-
 function stripExt(name?: string): string {
   if (!name) return 'Imported Tactic';
   return name.replace(/\.(fmf|json)$/i, '').trim() || 'Imported Tactic';
@@ -375,101 +355,6 @@ function parseJsonTactic(text: string, fileName?: string): FmfImportResult {
   }
 }
 
-async function tryDecompress(
-  slice: Uint8Array,
-  format: 'deflate' | 'deflate-raw',
-): Promise<Uint8Array | null> {
-  if (typeof DecompressionStream === 'undefined') return null;
-  try {
-    const ds = new DecompressionStream(format);
-    const writer = ds.writable.getWriter();
-    const copy = new Uint8Array(slice.byteLength);
-    copy.set(slice);
-    // Write & close without throwing unhandled rejections if trailing garbage exists
-    const writePromise = writer.write(copy).then(() => writer.close()).catch(() => undefined);
-    const reader = ds.readable.getReader();
-    const chunks: Uint8Array[] = [];
-    let total = 0;
-    const MAX_DECOMPRESSED = 4 * 1024 * 1024; // 4 MB safety cap
-    try {
-      while (true) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        if (value) {
-          chunks.push(value);
-          total += value.byteLength;
-          if (total > MAX_DECOMPRESSED) {
-            await reader.cancel();
-            break;
-          }
-        }
-      }
-    } catch {
-      // Partial chunk recovery if stream had trailing FM metadata bytes
-    }
-    await writePromise;
-    if (total === 0) return null;
-    const out = new Uint8Array(total);
-    let offset = 0;
-    for (const c of chunks) {
-      out.set(c, offset);
-      offset += c.byteLength;
-    }
-    return out;
-  } catch {
-    return null;
-  }
-}
-
-function findZlibOffsets(bytes: Uint8Array): number[] {
-  const offsets: number[] = [];
-  const limit = Math.min(bytes.length - 2, 16384);
-  for (let i = 0; i < limit; i++) {
-    if (bytes[i] === 0x78) {
-      const flg = bytes[i + 1];
-      if (flg === 0x01 || flg === 0x5e || flg === 0x9c || flg === 0xda) {
-        offsets.push(i);
-        if (offsets.length >= 6) break;
-      }
-    }
-  }
-  return offsets;
-}
-
-function extractReadableText(bytes: Uint8Array): string {
-  const utf8 = new TextDecoder('utf-8', { fatal: false }).decode(bytes);
-  const utf16 =
-    bytes.byteLength >= 4
-      ? new TextDecoder('utf-16le', { fatal: false }).decode(
-          bytes.byteLength % 2 === 0 ? bytes : bytes.subarray(0, bytes.byteLength - 1),
-        )
-      : '';
-  // Normalize null bytes & control chars into spaces for clean token matching
-  const cleanUtf8 = utf8.replace(/[\x00-\x1f\x7f]+/g, ' ');
-  const cleanUtf16 = utf16.replace(/[\x00-\x1f\x7f]+/g, ' ');
-  return `${cleanUtf8} ${cleanUtf16}`;
-}
-
-function assignRoleToAvailableSlot(
-  formationId: string,
-  roleId: string,
-  targetMap: Record<string, string>,
-): string | null {
-  const role = ROLE_BY_ID[roleId];
-  if (!role) return null;
-  const form = getFormation(formationId);
-  const slotCodes = form.slots.map((s) => s.code);
-  for (const s of form.slots) {
-    if (targetMap[s.code]) continue;
-    const allowed = rolesForSlot(s.code, slotCodes, role.phase);
-    if (allowed.some((r) => r.id === roleId)) {
-      targetMap[s.code] = roleId;
-      return s.code;
-    }
-  }
-  return null;
-}
-
 export async function parseTacticFile(
   bytes: Uint8Array,
   fileName?: string,
@@ -497,228 +382,18 @@ export async function parseTacticFile(
     return parseJsonTactic(fullText, fileName);
   }
 
-  // Path B: FM `.fmf` binary
-  const asciiHeader = new TextDecoder('ascii', { fatal: false }).decode(
-    bytes.subarray(0, Math.min(bytes.byteLength, 32)),
-  );
-  const hasFmfSignature =
-    asciiHeader.toLowerCase().includes('fmf') || Boolean(fileName?.toLowerCase().endsWith('.fmf'));
-
-  const zlibOffsets = findZlibOffsets(bytes);
-  let decompressed: Uint8Array | null = null;
-  for (const off of zlibOffsets) {
-    const attempt = await tryDecompress(bytes.subarray(off), 'deflate');
-    if (attempt && attempt.byteLength > 0) {
-      decompressed = attempt;
-      break;
-    }
+  if (isFmfArchive(bytes) || fileName?.toLowerCase().endsWith('.fmf')) {
+    return parseFmfTactic(bytes, fallbackName);
   }
-  if (!decompressed && bytes.byteLength > 4) {
-    decompressed = await tryDecompress(bytes, 'deflate-raw');
-  }
-
-  const corpusRaw = decompressed
-    ? `${extractReadableText(decompressed)} ${extractReadableText(bytes)}`
-    : extractReadableText(bytes);
-  const corpusLower = corpusRaw.toLowerCase();
-
-  const matched: string[] = [];
-  const warnings: string[] = [];
-  const tactic: Partial<TacticConfig> = {
-    name: fallbackName,
-  };
-
-  if (decompressed) {
-    matched.push(`Decompressed .fmf payload (${decompressed.byteLength} bytes)`);
-  } else if (hasFmfSignature) {
-    warnings.push('No zlib stream decompressed; scanned raw UTF-8/UTF-16LE bytes instead.');
-  }
-
-  // 1. Match formations (longest exact names first, then shortNames like 4-2-3-1 / 4-3-3)
-  const foundFormations: string[] = [];
-  const sortedForms = [...FORMATIONS].sort((a, b) => b.id.length - a.id.length);
-  for (const form of sortedForms) {
-    if (corpusLower.includes(form.id.toLowerCase())) {
-      if (!foundFormations.includes(form.id)) foundFormations.push(form.id);
-    }
-  }
-  if (foundFormations.length === 0) {
-    for (const form of sortedForms) {
-      if (corpusLower.includes(form.shortName.toLowerCase())) {
-        if (!foundFormations.includes(form.id)) foundFormations.push(form.id);
-      }
-    }
-  }
-
-  if (foundFormations.length >= 1) {
-    tactic.ipFormation = foundFormations[0];
-    tactic.oopFormation = foundFormations[1] ?? foundFormations[0];
-    matched.push(`IP Formation: ${tactic.ipFormation}`);
-    if (foundFormations.length >= 2) {
-      matched.push(`OOP Formation: ${tactic.oopFormation}`);
-    }
-  }
-
-  const resolvedIpForm = tactic.ipFormation ?? '4-3-3 DM Wide';
-  const resolvedOopForm = tactic.oopFormation ?? resolvedIpForm;
-
-  // 2. Match mentality (longest names first so "Very Attacking" beats "Attacking")
-  const sortedMentalities = [...MENTALITIES].sort((a, b) => b.name.length - a.name.length);
-  for (const m of sortedMentalities) {
-    if (m.name !== 'Balanced' && corpusLower.includes(m.name.toLowerCase())) {
-      tactic.mentality = m.index;
-      matched.push(`Mentality: ${m.name}`);
-      break;
-    }
-  }
-
-  // 3. Match distinctive Team Instruction options (skip generic single words like "Balanced"/"More"/"Less")
-  const GENERIC_TI_OPTS = new Set([
-    'balanced',
-    'mixed',
-    'more',
-    'less',
-    'left',
-    'right',
-    'centre',
-    'higher',
-    'lower',
-    'shorter',
-    'wider',
-    'narrower',
-    'allow',
-    'press',
-    'inside',
-    'outside',
-    'encourage',
-    'discourage',
-    'short',
-    'long',
-    'standard',
-  ]);
-  const tis: Record<string, number> = { ...TI_DEFAULTS };
-  let tiMatchedCount = 0;
-  for (const ti of TEAM_INSTRUCTIONS) {
-    for (let i = 0; i < ti.options.length; i++) {
-      const opt = ti.options[i];
-      const low = opt.toLowerCase();
-      if (GENERIC_TI_OPTS.has(low)) continue;
-      if (corpusLower.includes(low)) {
-        tis[ti.key] = i;
-        tiMatchedCount++;
-        matched.push(`TI: ${ti.name} → ${opt}`);
-        break;
-      }
-    }
-  }
-  if (tiMatchedCount > 0) {
-    tactic.tis = tis;
-  }
-
-  // 4. Match FM26/FM27 roles (longest names first) + FM24 legacy roles
-  const ipRoles: Record<string, string> = {};
-  const oopRoles: Record<string, string> = {};
-  const matchedRoleIds = new Set<string>();
-
-  const sortedRoles = [...ROLES].sort((a, b) => b.name.length - a.name.length);
-  for (const role of sortedRoles) {
-    // Skip ultra-generic base names unless explicitly paired, prioritize distinct role names
-    if (role.name.length < 7) continue;
-    if (corpusLower.includes(role.name.toLowerCase())) {
-      if (matchedRoleIds.has(role.id)) continue;
-      const targetForm = role.phase === 'ip' ? resolvedIpForm : resolvedOopForm;
-      const targetMap = role.phase === 'ip' ? ipRoles : oopRoles;
-      const slot = assignRoleToAvailableSlot(targetForm, role.id, targetMap);
-      if (slot) {
-        matchedRoleIds.add(role.id);
-        matched.push(`Role (${role.phase.toUpperCase()}): ${slot} → ${role.name}`);
-      }
-    }
-  }
-
-  for (const legacy of FM24_LEGACY_ROLE_MAP) {
-    if (corpusLower.includes(legacy.pattern) && !matchedRoleIds.has(legacy.roleId)) {
-      const role = ROLE_BY_ID[legacy.roleId];
-      if (!role) continue;
-      const targetForm = role.phase === 'ip' ? resolvedIpForm : resolvedOopForm;
-      const targetMap = role.phase === 'ip' ? ipRoles : oopRoles;
-      const slot = assignRoleToAvailableSlot(targetForm, role.id, targetMap);
-      if (slot) {
-        matchedRoleIds.add(role.id);
-        matched.push(`Legacy Role mapped: ${slot} → ${role.name}`);
-        warnings.push(legacy.label);
-      }
-    }
-  }
-
-  if (Object.keys(ipRoles).length > 0) {
-    const fullIp: Record<string, string> = {};
-    for (const s of getFormation(resolvedIpForm).slots) {
-      fullIp[s.code] = ipRoles[s.code] ?? s.defaultIpRole;
-    }
-    tactic.ipRoles = fullIp;
-  }
-  if (Object.keys(oopRoles).length > 0) {
-    const fullOop: Record<string, string> = {};
-    for (const s of getFormation(resolvedOopForm).slots) {
-      fullOop[s.code] = oopRoles[s.code] ?? s.defaultOopRole;
-    }
-    tactic.oopRoles = fullOop;
-  }
-
-  // 5. Match distinctive Player Instructions
-  const detectedPis: PIKey[] = [];
-  for (const pi of PLAYER_INSTRUCTIONS) {
-    if (corpusLower.includes(pi.name.toLowerCase())) {
-      detectedPis.push(pi.key);
-      matched.push(`PI detected: ${pi.name}`);
-    }
-  }
-  if (detectedPis.length > 0) {
-    // Attach detected PIs cleanly to the first compatible slot in IP formation
-    const pis: Record<string, PIKey[]> = {};
-    const form = getFormation(resolvedIpForm);
-    for (const piKey of detectedPis) {
-      const def = PI_BY_KEY[piKey];
-      const slot = form.slots.find((s) => def.allowedGroups.includes(s.group));
-      if (slot) {
-        const list = pis[slot.code] ?? [];
-        const conflicts = list.some((existing) => def.incompatibleWith.includes(existing));
-        if (!conflicts) {
-          pis[slot.code] = [...list, piKey];
-        }
-      }
-    }
-    if (Object.keys(pis).length > 0) {
-      tactic.pis = pis;
-    }
-  }
-
-  const substantiveMatches = matched.filter((m) => !m.startsWith('Decompressed'));
-  if (!hasFmfSignature && !decompressed && substantiveMatches.length === 0) {
-    return {
-      ok: false,
-      format: 'unknown',
-      confidence: 'fallback',
-      tacticName: fallbackName,
-      tactic: {},
-      matched: [],
-      warnings: ['Unrecognized binary file: no JSON, .fmf header, or zlib stream detected.'],
-      error: 'Could not recognize file format. Upload a Tactical Bible .json or Football Manager .fmf file.',
-    };
-  }
-
-  warnings.push(
-    'FM .fmf files use an undocumented binary schema; review imported formations, roles, and instructions before saving.',
-  );
 
   return {
-    ok: true,
-    format: 'fmf',
-    confidence: substantiveMatches.length >= 2 ? 'partial' : 'fallback',
+    ok: false,
+    format: 'unknown',
+    confidence: 'fallback',
     tacticName: fallbackName,
-    tactic,
-    matched,
-    warnings,
+    tactic: {},
+    matched: [],
+    warnings: [],
+    error: 'Could not recognize file format. Upload a Tactical Bible .json or Football Manager .fmf file.',
   };
 }
