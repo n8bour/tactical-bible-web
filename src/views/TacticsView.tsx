@@ -273,11 +273,11 @@ export function TacticsView({
   const [ballZone, setBallZone] = useState<BallZone>({ third: 'mid', lane: 'centre' });
   const [selectedCell, setSelectedCell] = useState<ZoneCell | null>(null);
   const [opponentKey, setOpponentKey] = useState<string>('4231');
-  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied'>('idle');
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const [ioOpen, setIoOpen] = useState(false);
   const [importResult, setImportResult] = useState<TacticImportResult | null>(null);
   const [isDraggingFile, setIsDraggingFile] = useState(false);
-  const [jsonCopyStatus, setJsonCopyStatus] = useState<'idle' | 'copied'>('idle');
+  const [jsonCopyStatus, setJsonCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const ipForm = useMemo(() => getFormation(config.ipFormation), [config.ipFormation]);
@@ -524,15 +524,13 @@ export function TacticsView({
     try {
       window.history.replaceState(null, '', nextHash);
       const url = `${window.location.origin}${window.location.pathname}${nextHash}`;
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-      }
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(url);
       setCopyStatus('copied');
-      window.setTimeout(() => setCopyStatus('idle'), 2000);
     } catch {
-      setCopyStatus('copied');
-      window.setTimeout(() => setCopyStatus('idle'), 2000);
+      setCopyStatus('failed');
     }
+    window.setTimeout(() => setCopyStatus('idle'), 2000);
   };
 
   const handleDownloadJson = () => {
@@ -552,15 +550,13 @@ export function TacticsView({
 
   const handleCopyJson = async () => {
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(exportTacticJson(config));
-      }
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable');
+      await navigator.clipboard.writeText(exportTacticJson(config));
       setJsonCopyStatus('copied');
-      window.setTimeout(() => setJsonCopyStatus('idle'), 2000);
     } catch {
-      setJsonCopyStatus('copied');
-      window.setTimeout(() => setJsonCopyStatus('idle'), 2000);
+      setJsonCopyStatus('failed');
     }
+    window.setTimeout(() => setJsonCopyStatus('idle'), 2000);
   };
 
   const processFile = async (file: File) => {
@@ -728,7 +724,11 @@ export function TacticsView({
                     </div>
                     <div className="row">
                       <Button className="btn btn--sm" onClick={handleCopyJson}>
-                        {jsonCopyStatus === 'copied' ? 'Copied JSON' : 'Copy JSON'}
+                        {jsonCopyStatus === 'copied'
+                          ? 'Copied JSON'
+                          : jsonCopyStatus === 'failed'
+                            ? 'Copy failed'
+                            : 'Copy JSON'}
                       </Button>
                       <Button className="btn btn--primary btn--sm" onClick={handleDownloadJson}>
                         Download .json
@@ -837,7 +837,13 @@ export function TacticsView({
 
           <Menu>
             <MenuTrigger className="btn btn--sm">
-              <span>{copyStatus === 'copied' ? 'Link copied' : 'More'}</span>
+              <span>
+                {copyStatus === 'copied'
+                  ? 'Link copied'
+                  : copyStatus === 'failed'
+                    ? 'Link in address bar'
+                    : 'More'}
+              </span>
               <ChevronIcon />
             </MenuTrigger>
             <MenuContent align="end">
