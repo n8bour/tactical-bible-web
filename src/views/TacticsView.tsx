@@ -313,7 +313,7 @@ export function TacticsView({
 
   const sortedDiagnostics = useMemo(
     () =>
-      [...analysis.diagnostics].sort(
+      analysis.diagnostics.toSorted(
         (a, b) => SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity],
       ),
     [analysis.diagnostics],

@@ -105,11 +105,11 @@ export function scoreRoleFit(
     const score = round1(clamp(baseScore + meBonus, 0, 100));
 
     const allItems = [...keyItems, ...prefItems];
-    const strengths = [...allItems]
-      .sort((a, b) => b.value - a.value || (a.tier === 'key' ? -1 : 1) || a.key.localeCompare(b.key))
+    const strengths = allItems
+      .toSorted((a, b) => b.value - a.value || (a.tier === 'key' ? -1 : 1) || a.key.localeCompare(b.key))
       .slice(0, 3);
-    const weaknesses = [...allItems]
-      .sort((a, b) => a.value - b.value || (a.tier === 'key' ? -1 : 1) || a.key.localeCompare(b.key))
+    const weaknesses = allItems
+      .toSorted((a, b) => a.value - b.value || (a.tier === 'key' ? -1 : 1) || a.key.localeCompare(b.key))
       .slice(0, 3);
 
     return {
