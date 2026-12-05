@@ -32,3 +32,13 @@ Requires Node `>=22`:
 
 - Keep `README.md` updated in the same change as the code.
 - Keep `src/engine/` pure and deterministic (no React/DOM imports or `Math.random`).
+
+## Autonomy
+
+- **Do without asking** (easy to undo): edit code, data and tests; run `npm run typecheck`, `npm test`, `npm run build`, `npm run e2e`; create local branches and commits.
+- **Ask first** (hard to undo): deploying, `git push`, changing tactical facts in `src/data/` without a cited source in `sources`, and deleting files you did not create.
+- Never present a tactical claim as fact unless it is in `src/data/` or a cited source; say when something is an inference.
+
+## Sessions
+
+- One task per session. Before ending a long session, or when asked for a handoff, write `handoff.md` at the repo root: what was decided and why, what is done and left, the files that matter, what was tried and failed. Keep it under one page. Do not commit it.
